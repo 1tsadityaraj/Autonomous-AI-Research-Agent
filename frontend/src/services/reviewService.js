@@ -1,98 +1,57 @@
-import { apiClient, ENABLE_DEMO_FALLBACK } from "@/services/api";
-import { MOCK_REPORTS, MOCK_SESSIONS } from "@/services/mockAdapter";
+import { apiClient } from "@/services/api";
 
 /**
- * List sessions/reports awaiting human review.
- * Note: Dedicated review endpoints (Prompt 9) are not yet added to backend/app/api/routes.
- * This service attempts GET /reviews/pending first, checks known session statuses, and falls back
- * honestly to sample review items when demo mode is enabled.
+ * List sessions awaiting human approval via GET /api/v1/reviews/pending.
  */
-export async function listPendingReviews(recentSessions = []) {
-  try {
-    const response = await apiClient.get("/reviews/pending", { timeout: 5000 });
-    const items = Array.isArray(response.data) ? response.data : response.data?.reviews || [];
-    return {
-      reviews: items,
-      backendSupported: true,
-      isDemoData: false,
-    };
-  } catch {
-    const livePending = [];
-    for (const entry of recentSessions) {
-      try {
-        const res = await apiClient.get(`/agent/research/${entry.session_id}`, { timeout: 4000 });
-        if (res.data?.status === "awaiting_approval") {
-          livePending.push({
-            ...entry,
-            ...res.data,
-            report_id: entry.report_id || null,
-          });
-        }
-      } catch {
-        // Ignore unavailable individual items.
-      }
-    }
-
-    if (livePending.length > 0) {
-      return {
-        reviews: livePending,
-        backendSupported: false,
-        isDemoData: false,
-        notice:
-          "Live awaiting_approval sessions loaded. Dedicated review mutation endpoints (/reviews/pending, /approve, /revise, /reject) are pending backend implementation.",
-      };
-    }
-
-    if (ENABLE_DEMO_FALLBACK) {
-      const demoPending = MOCK_SESSIONS.filter((s) => s.status === "awaiting_approval").map(
-        (session) => {
-          const report = MOCK_REPORTS.find((r) => r.session_id === session.session_id);
-          return {
-            ...session,
-            report,
-            isDemoData: true,
-          };
-        }
-      );
-      return {
-        reviews: demoPending,
-        backendSupported: false,
-        isDemoData: true,
-        notice:
-          "Sample pending review queue shown. Dedicated human-review backend endpoints are not yet connected.",
-      };
-    }
-
-    return {
-      reviews: [],
-      backendSupported: false,
-      isDemoData: false,
-    };
-  }
+export async function listPendingReviews() {
+  const response = await apiClient.get("/reviews/pending");
+  return response.data;
 }
 
 /**
- * Submit a human review decision (approve | request_revision | reject).
- * Never silently marks a session completed when backend review endpoints are missing.
+ * Fetch complete draft review context, verification summary, and audit history:
+ * GET /api/v1/reviews/{session_id}
  */
-export async function submitReviewDecision({ sessionId, reportId, decision, comment, reviewer }) {
-  const endpointMap = {
-    approve: `/reviews/${reportId || sessionId}/approve`,
-    request_revision: `/reviews/${reportId || sessionId}/revise`,
-    reject: `/reviews/${reportId || sessionId}/reject`,
-  };
+export async function getReviewDetail(sessionId) {
+  const response = await apiClient.get(`/reviews/${encodeURIComponent(sessionId)}`);
+  return response.data;
+}
 
-  const target = endpointMap[decision];
-  if (!target) {
-    throw new Error(`Unsupported review decision: ${decision}`);
-  }
+/**
+ * Fetch audit history only: GET /api/v1/reviews/{session_id}/history
+ */
+export async function getReviewHistory(sessionId) {
+  const response = await apiClient.get(`/reviews/${encodeURIComponent(sessionId)}/history`);
+  return response.data;
+}
 
-  const response = await apiClient.post(target, {
-    session_id: sessionId,
-    report_id: reportId,
-    decision,
-    comment: comment?.trim() || "",
-    reviewer: reviewer || "Research Reviewer",
+/**
+ * Approve report and transition session to completed: POST /api/v1/reviews/{session_id}/approve
+ */
+export async function approveReport(sessionId, comments = "") {
+  const response = await apiClient.post(`/reviews/${encodeURIComponent(sessionId)}/approve`, {
+    comments: comments?.trim() || null,
+  });
+  return response.data;
+}
+
+/**
+ * Request agent revision with mandatory feedback: POST /api/v1/reviews/{session_id}/revise
+ */
+export async function requestRevision(sessionId, comments, triggerRerun = true) {
+  const response = await apiClient.post(`/reviews/${encodeURIComponent(sessionId)}/revise`, {
+    comments: comments.trim(),
+    trigger_rerun: triggerRerun,
+  });
+  return response.data;
+}
+
+/**
+ * Reject report with mandatory reason: POST /api/v1/reviews/{session_id}/reject
+ */
+export async function rejectReport(sessionId, reason) {
+  const response = await apiClient.post(`/reviews/${encodeURIComponent(sessionId)}/reject`, {
+    reason: reason.trim(),
   });
   return response.data;
 }

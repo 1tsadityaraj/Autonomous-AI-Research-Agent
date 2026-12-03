@@ -98,3 +98,12 @@ class ReportHistoryResponse(BaseModel):
     session_id: UUID
     total_versions: int
     reports: list[ReportMetadataResponse] = Field(default_factory=list)
+
+
+class ReportListResponse(BaseModel):
+    """Paginated catalog of generated reports across sessions."""
+
+    total: int
+    page: int
+    page_size: int
+    reports: list[ReportMetadataResponse] = Field(default_factory=list)

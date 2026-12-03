@@ -1,6 +1,7 @@
 """Development/API endpoints and background runner for the LangGraph research workflow."""
 
 import asyncio
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -50,6 +51,8 @@ class AgentResearchStatusResponse(BaseModel):
 
     session_id: UUID
     title: str
+    research_query: str = ""
+    research_depth: str = "standard"
     status: str
     current_stage: str
     completed_tasks: int
@@ -60,6 +63,14 @@ class AgentResearchStatusResponse(BaseModel):
     verified_claims_count: int
     has_draft_report: bool
     approval_status: str
+    latest_report_id: UUID | None = None
+    latest_report_version: int | None = None
+    latest_report_status: str | None = None
+    executive_summary: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
     error_message: str | None = None
 
 
@@ -78,13 +89,16 @@ class AgentWorkflowRunner:
         self._graph = graph
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
-    def start(self, session: ResearchSession) -> None:
+    def start(self, session: ResearchSession, *, revision_feedback: str | None = None) -> None:
         """Build initial ResearchState and spawn background graph execution."""
         sid = str(session.id)
         limits = self._settings.research_depth_limits(session.research_depth)
+        query_text = session.research_query
+        if revision_feedback:
+            query_text = f"{session.research_query}\n\n[Reviewer Revision Instructions]: {revision_feedback.strip()}"
         initial_state: dict[str, Any] = {
             "session_id": sid,
-            "research_query": session.research_query,
+            "research_query": query_text,
             "research_depth": session.research_depth,
             "research_plan": None,
             "research_questions": [],
@@ -242,6 +256,18 @@ def get_agent_research_status(
             select(func.count()).select_from(ResearchReport).where(ResearchReport.session_id == session_id)
         ).scalar_one()
     )
+    latest_report = db.execute(
+        select(ResearchReport)
+        .where(ResearchReport.session_id == session_id)
+        .order_by(ResearchReport.version.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    first_exec = db.execute(
+        select(AgentExecution)
+        .where(AgentExecution.session_id == session_id)
+        .order_by(AgentExecution.started_at.asc())
+        .limit(1)
+    ).scalar_one_or_none()
     latest_exec = db.execute(
         select(AgentExecution)
         .where(AgentExecution.session_id == session_id)
@@ -265,9 +291,29 @@ def get_agent_research_status(
         else None
     )
 
+    if session_obj.status == "completed":
+        approval = "approved"
+    elif session_obj.status == "awaiting_approval":
+        approval = "awaiting_approval"
+    elif latest_report and latest_report.status in {"rejected", "revision_requested"}:
+        approval = latest_report.status
+    else:
+        approval = "pending"
+
+    completed_ts = (
+        latest_exec.completed_at
+        if (
+            session_obj.status in {"awaiting_approval", "completed", "failed", "cancelled"}
+            and latest_exec is not None
+        )
+        else None
+    )
+
     return AgentResearchStatusResponse(
         session_id=session_obj.id,
         title=session_obj.title,
+        research_query=session_obj.research_query,
+        research_depth=session_obj.research_depth,
         status=session_obj.status,
         current_stage=stage,
         completed_tasks=completed,
@@ -277,8 +323,14 @@ def get_agent_research_status(
         findings_count=findings_count,
         verified_claims_count=claims_count,
         has_draft_report=reports_count > 0,
-        approval_status="awaiting_approval"
-        if session_obj.status == "awaiting_approval"
-        else ("approved" if session_obj.status == "completed" else "pending"),
+        approval_status=approval,
+        latest_report_id=latest_report.id if latest_report else None,
+        latest_report_version=latest_report.version if latest_report else None,
+        latest_report_status=latest_report.status if latest_report else None,
+        executive_summary=latest_report.executive_summary if latest_report else None,
+        created_at=session_obj.created_at,
+        updated_at=session_obj.updated_at,
+        started_at=first_exec.started_at if first_exec else None,
+        completed_at=completed_ts,
         error_message=error_msg,
     )

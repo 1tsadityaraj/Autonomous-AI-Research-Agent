@@ -21,7 +21,7 @@ export const RESEARCH_DEPTH_OPTIONS = [
     value: "deep",
     label: "Deep",
     description: "Exhaustive iterative research across primary literature and counter-claims.",
-    recommendedIterations: 4,
+    recommendedIterations: 3,
   },
 ];
 
@@ -34,6 +34,24 @@ export const WORKFLOW_STAGES = [
   { key: "awaiting_approval", label: "Human Review", description: "Awaiting human reviewer decision" },
   { key: "completed", label: "Final Report", description: "Approved report & PDF ready" },
 ];
+
+export const AGENT_STAGE_INDEX_MAP = {
+  pending: 0,
+  planner: 0,
+  planning: 0,
+  web_researcher: 1,
+  researcher: 1,
+  researching: 1,
+  analyst: 2,
+  analyzing: 2,
+  verifier: 3,
+  verifying: 3,
+  supervisor: 3,
+  report_writer: 4,
+  reporting: 4,
+  awaiting_approval: 5,
+  completed: 6,
+};
 
 export const SESSION_STATUS_META = {
   pending: {
@@ -79,7 +97,27 @@ export const SESSION_STATUS_META = {
   cancelled: {
     label: "Cancelled",
     tone: "neutral",
-    description: "Session was cancelled before completion.",
+    description: "Session was cancelled or rejected during review.",
+  },
+  draft: {
+    label: "Draft",
+    tone: "info",
+    description: "Draft PDF report generated.",
+  },
+  approved: {
+    label: "Approved",
+    tone: "success",
+    description: "Approved by human reviewer.",
+  },
+  revision_requested: {
+    label: "Revision Requested",
+    tone: "warning",
+    description: "Returned for multi-agent revision.",
+  },
+  rejected: {
+    label: "Rejected",
+    tone: "danger",
+    description: "Rejected during human review.",
   },
 };
 
@@ -92,10 +130,16 @@ export const VERIFICATION_STATUS_META = {
 };
 
 export const CREDIBILITY_STATUS_META = {
+  high_evidence: { label: "High Evidence", tone: "success" },
+  medium_evidence: { label: "Medium Evidence", tone: "info" },
+  low_evidence: { label: "Low Evidence", tone: "warning" },
+  duplicate_or_syndicated: { label: "Duplicate / Syndicated", tone: "danger" },
+  inaccessible: { label: "Inaccessible", tone: "danger" },
+  unassessed: { label: "Unassessed", tone: "neutral" },
   high: { label: "High Credibility", tone: "success" },
   medium: { label: "Medium Credibility", tone: "info" },
   low: { label: "Low Credibility", tone: "warning" },
-  untrusted: { label: "Untrusted / Duplicate", tone: "danger" },
+  untrusted: { label: "Untrusted", tone: "danger" },
   unverified: { label: "Unverified", tone: "neutral" },
 };
 
@@ -126,4 +170,11 @@ export const ACTIVE_SESSION_STATUSES = new Set([
   "researching",
   "analyzing",
   "verifying",
+]);
+
+export const TERMINAL_OR_PAUSED_STATUSES = new Set([
+  "awaiting_approval",
+  "completed",
+  "failed",
+  "cancelled",
 ]);

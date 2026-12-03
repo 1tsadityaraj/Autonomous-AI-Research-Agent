@@ -1,63 +1,65 @@
 import React from "react";
-import { Lightbulb } from "lucide-react";
+import { ExternalLink, Lightbulb } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { formatPercent } from "@/utils/formatters";
+import { formatDateTime, formatPercent } from "@/utils/formatters";
 
-export function FindingsTab({ findings = [], findingsCount = 0, isDemoData = false }) {
+export function FindingsTab({ findings = [] }) {
   if (!findings.length) {
     return (
       <EmptyState
         icon={Lightbulb}
-        title="Synthesized findings details unavailable"
-        description={
-          findingsCount > 0
-            ? `Backend reports ${findingsCount} structured finding(s) stored in PostgreSQL. A dedicated /research/{session_id}/findings endpoint is required to list individual finding cards.`
-            : "Structured thematic findings synthesized by the Analysis Agent will appear here."
-        }
+        title="No synthesized findings yet"
+        description="Findings extracted and synthesized from collected sources will appear here once analysis runs."
       />
     );
   }
 
   return (
-    <div className="space-y-4">
-      {isDemoData ? (
-        <p className="text-xs text-muted-foreground">
-          Showing sample synthesized findings linked to numbered citations.
-        </p>
-      ) : null}
-      <div className="grid gap-4">
-        {findings.map((finding, idx) => (
-          <Card key={finding.id}>
-            <CardHeader className="pb-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-base">
-                  {idx + 1}. {finding.section_title}
-                </CardTitle>
-                {finding.confidence !== undefined && finding.confidence !== null ? (
-                  <Badge variant="info">
-                    Confidence: {formatPercent(Number(finding.confidence) * 100)}
-                  </Badge>
+    <div className="grid gap-4">
+      {findings.map((finding, idx) => (
+        <Card key={finding.id}>
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">
+                {idx + 1}. {finding.topic}
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info">
+                  Confidence: {formatPercent((finding.confidence_score ?? 0) * 100)}
+                </Badge>
+                <Badge variant="secondary">
+                  Relevance: {formatPercent((finding.relevance_score ?? 0) * 100)}
+                </Badge>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm leading-relaxed text-foreground">{finding.finding_text}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2">
+                {finding.citation_number ? (
+                  <Badge variant="outline">[{finding.citation_number}]</Badge>
+                ) : null}
+                <span>Source: {finding.source_title || "Persisted Source"}</span>
+                {finding.source_url ? (
+                  <a
+                    href={finding.source_url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-1 text-primary hover:underline"
+                  >
+                    Visit
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
                 ) : null}
               </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm leading-relaxed text-muted-foreground">{finding.summary}</p>
-              {finding.citation_numbers?.length ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-medium text-foreground">Citations:</span>
-                  {finding.citation_numbers.map((num) => (
-                    <Badge key={num} variant="outline">
-                      [{num}]
-                    </Badge>
-                  ))}
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              <span>{formatDateTime(finding.created_at)}</span>
+            </div>
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }

@@ -12,9 +12,8 @@ import { listPendingReviews } from "@/services/reviewService";
 import { formatDateTime, truncateText } from "@/utils/formatters";
 
 export function PendingReviewsPage() {
-  const { recentSessionIds } = useApp();
+  const { workspaceVersion } = useApp();
   const [reviews, setReviews] = useState([]);
-  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -22,19 +21,18 @@ export function PendingReviewsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await listPendingReviews(recentSessionIds);
+      const res = await listPendingReviews();
       setReviews(res.reviews || []);
-      setNotice(res.notice || "");
     } catch (err) {
       setError(err.normalized?.message || "Failed to load pending reviews queue.");
     } finally {
       setLoading(false);
     }
-  }, [recentSessionIds]);
+  }, []);
 
   useEffect(() => {
     loadQueue();
-  }, [loadQueue]);
+  }, [loadQueue, workspaceVersion]);
 
   if (loading) {
     return <LoadingState label="Loading human-in-the-loop review queue..." rows={3} />;
@@ -55,7 +53,6 @@ export function PendingReviewsPage() {
       </div>
 
       {error ? <ErrorBanner message={error} onRetry={loadQueue} /> : null}
-      {notice ? <ErrorBanner variant="info" title="Review Queue Notice" message={notice} /> : null}
 
       {reviews.length === 0 ? (
         <EmptyState
@@ -76,9 +73,9 @@ export function PendingReviewsPage() {
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={item.status} />
-                    {item.isDemoData ? (
-                      <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                        Sample Queue Item
+                    {item.latest_report ? (
+                      <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        Draft v{item.latest_report.version}
                       </span>
                     ) : null}
                     <span className="text-xs text-muted-foreground">
@@ -89,12 +86,18 @@ export function PendingReviewsPage() {
                     {item.title || "Research Draft Awaiting Review"}
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    {truncateText(item.executive_summary || item.research_query, 180)}
+                    {truncateText(
+                      item.latest_report?.executive_summary || item.research_query,
+                      180
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
                     <span>Sources: {item.sources_count ?? 0}</span>
                     <span>Findings: {item.findings_count ?? 0}</span>
                     <span>Verified Claims: {item.verified_claims_count ?? 0}</span>
+                    {item.review_count > 0 ? (
+                      <span>Prior Reviews: {item.review_count}</span>
+                    ) : null}
                   </div>
                 </div>
 

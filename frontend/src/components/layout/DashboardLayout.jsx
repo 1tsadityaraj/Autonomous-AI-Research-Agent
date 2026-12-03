@@ -1,29 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopNavbar } from "@/components/layout/TopNavbar";
 import { useApp } from "@/context/AppContext";
-import { listPendingReviews } from "@/services/reviewService";
 
 export function DashboardLayout() {
-  const { recentSessionIds } = useApp();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    listPendingReviews(recentSessionIds)
-      .then((res) => {
-        if (active) setPendingReviewsCount(res.reviews?.length || 0);
-      })
-      .catch(() => {
-        if (active) setPendingReviewsCount(0);
-      });
-    return () => {
-      active = false;
-    };
-  }, [recentSessionIds]);
+  const { pendingReviewsCount } = useApp();
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">

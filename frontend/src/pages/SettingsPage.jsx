@@ -7,11 +7,13 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useApp } from "@/context/AppContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useToastNotification } from "@/context/ToastContext";
 import { RESEARCH_DEPTH_OPTIONS } from "@/constants/research";
 import { API_BASE_URL } from "@/services/api";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const { showSuccess, showError } = useToastNotification();
   const { preferences, updatePreferences, resetPreferences, backendStatus, refreshHealth } =
     useApp();
   const [savedNotice, setSavedNotice] = useState(false);
@@ -19,7 +21,22 @@ export function SettingsPage() {
   const handleSave = (e) => {
     e.preventDefault();
     setSavedNotice(true);
+    showSuccess("Settings Saved", "Workspace preferences stored locally.");
     setTimeout(() => setSavedNotice(false), 3000);
+  };
+
+  const handleTestHealth = async () => {
+    const res = await refreshHealth();
+    if (res.reachable) {
+      showSuccess(
+        "Backend Connection Healthy",
+        res.databaseConnected
+          ? "FastAPI and PostgreSQL responded normally."
+          : "FastAPI reachable, but database check failed."
+      );
+    } else {
+      showError("Backend Unreachable", "Could not reach /api/v1/health.");
+    }
   };
 
   return (
@@ -32,12 +49,12 @@ export function SettingsPage() {
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Profile Placeholder */}
         <Card>
           <CardHeader>
-            <CardTitle>Reviewer Profile (Local Workspace Placeholder)</CardTitle>
+            <CardTitle>Reviewer Profile (Development Mode)</CardTitle>
             <CardDescription>
-              Authentication is not yet enabled on the backend; profile fields persist locally in your browser.
+              Authentication is not currently enabled on the backend; reviewer labels are stored
+              locally in your browser while the auth token hook in api.js remains ready.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -64,11 +81,10 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Theme & Appearance */}
         <Card>
           <CardHeader>
             <CardTitle>Appearance & Density</CardTitle>
-            <CardDescription>Switch between light research paper mode and dark studio mode.</CardDescription>
+            <CardDescription>Switch between Clean Light and Dark Mode.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
@@ -89,7 +105,7 @@ export function SettingsPage() {
               <div>
                 <p className="text-sm font-medium">Compact List Spacing</p>
                 <p className="text-xs text-muted-foreground">
-                  Reduce card padding in dense research tables.
+                  Reduce card padding in dense research views.
                 </p>
               </div>
               <Switch
@@ -101,7 +117,6 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Research Defaults */}
         <Card>
           <CardHeader>
             <CardTitle>Default Research Parameters</CardTitle>
@@ -136,37 +151,13 @@ export function SettingsPage() {
                 }
               >
                 <option value="2000">Every 2 seconds</option>
-                <option value="4000">Every 4 seconds</option>
-                <option value="8000">Every 8 seconds</option>
+                <option value="3500">Every 3.5 seconds</option>
+                <option value="6000">Every 6 seconds</option>
               </Select>
             </div>
           </CardContent>
         </Card>
 
-        {/* Notifications */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Notification Preferences</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
-              <span className="text-sm">Alert when session pauses for human approval</span>
-              <Switch
-                checked={preferences.notifyOnApproval}
-                onCheckedChange={(checked) => updatePreferences({ notifyOnApproval: checked })}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
-              <span className="text-sm">Alert when PDF report generation finishes</span>
-              <Switch
-                checked={preferences.notifyOnCompletion}
-                onCheckedChange={(checked) => updatePreferences({ notifyOnCompletion: checked })}
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Backend Endpoint Info (no secrets) */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -174,18 +165,19 @@ export function SettingsPage() {
               Backend API Connection
             </CardTitle>
             <CardDescription>
-              API keys (Gemini, Tavily) and PostgreSQL credentials remain strictly server-side.
+              Configured from VITE_API_BASE_URL. Gemini, Tavily, and PostgreSQL credentials remain
+              strictly server-side.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-xs">
               <p className="font-mono text-foreground">{API_BASE_URL}</p>
               <p className="mt-1 text-muted-foreground">
-                Status: {backendStatus.reachable ? "API Reachable" : "API Offline"} • Database:{" "}
+                API: {backendStatus.reachable ? "Reachable" : "Offline"} • Database:{" "}
                 {backendStatus.databaseConnected ? "Connected" : "Unavailable"}
               </p>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={refreshHealth}>
+            <Button type="button" variant="outline" size="sm" onClick={handleTestHealth}>
               <RefreshCw className="h-3.5 w-3.5" />
               Test Backend Health
             </Button>
@@ -200,7 +192,7 @@ export function SettingsPage() {
             {savedNotice ? (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
                 <Check className="h-3.5 w-3.5" />
-                Preferences saved locally
+                Preferences saved
               </span>
             ) : null}
             <Button type="submit">Save Preferences</Button>

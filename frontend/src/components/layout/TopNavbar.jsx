@@ -61,24 +61,26 @@ export function TopNavbar({ onOpenMobileNav, pendingReviewsCount = 0 }) {
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Backend connection indicator */}
+        {/* Live backend connectivity pill */}
         <div
           className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs md:flex"
           title={
             backendStatus.reachable
-              ? `Backend online (${backendStatus.databaseConnected ? "DB connected" : "DB unavailable"})`
-              : "Backend offline — demo fallback active when enabled"
+              ? `API Online (${backendStatus.databaseConnected ? "PostgreSQL Connected" : "Database Unavailable"})`
+              : "Backend API Offline"
           }
         >
           {backendStatus.reachable ? (
             <>
               <Wifi className="h-3.5 w-3.5 text-emerald-500" />
-              <span className="text-muted-foreground">API Online</span>
+              <span className="text-muted-foreground">
+                {backendStatus.databaseConnected ? "API & DB Online" : "API Online (DB Down)"}
+              </span>
             </>
           ) : (
             <>
-              <WifiOff className="h-3.5 w-3.5 text-amber-500" />
-              <span className="text-muted-foreground">Demo Mode</span>
+              <WifiOff className="h-3.5 w-3.5 text-rose-500" />
+              <span className="text-muted-foreground">API Offline</span>
             </>
           )}
         </div>
@@ -90,7 +92,6 @@ export function TopNavbar({ onOpenMobileNav, pendingReviewsCount = 0 }) {
           </Link>
         </Button>
 
-        {/* Theme toggle */}
         <Button
           type="button"
           variant="outline"
@@ -102,7 +103,6 @@ export function TopNavbar({ onOpenMobileNav, pendingReviewsCount = 0 }) {
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
 
-        {/* Notifications */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="outline" size="icon" aria-label="Notifications">
@@ -124,17 +124,12 @@ export function TopNavbar({ onOpenMobileNav, pendingReviewsCount = 0 }) {
               </DropdownMenuItem>
             ) : (
               <div className="px-3 py-3 text-xs text-muted-foreground">
-                No urgent review items right now.
+                No reports currently awaiting approval.
               </div>
             )}
-            <DropdownMenuSeparator />
-            <div className="px-3 py-2 text-[11px] text-muted-foreground">
-              Live notification feed syncs when backend push events are enabled.
-            </div>
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* User menu placeholder */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="outline" size="sm" className="gap-2">
@@ -146,7 +141,7 @@ export function TopNavbar({ onOpenMobileNav, pendingReviewsCount = 0 }) {
             <DropdownMenuLabel>
               <p className="text-sm font-medium text-foreground">{preferences.reviewerName}</p>
               <p className="text-xs font-normal text-muted-foreground">
-                {preferences.reviewerRole} (Local Profile)
+                {preferences.reviewerRole} (Development Mode)
               </p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorBanner } from "@/components/common/ErrorBanner";
 import { useApp } from "@/context/AppContext";
+import { useToastNotification } from "@/context/ToastContext";
 import { EXAMPLE_RESEARCH_PROMPTS, RESEARCH_DEPTH_OPTIONS } from "@/constants/research";
 import { startResearchSession } from "@/services/researchService";
 import { cn } from "@/utils/cn";
@@ -17,7 +18,7 @@ import { cn } from "@/utils/cn";
 const newResearchSchema = z.object({
   title: z
     .string()
-    .max(255, "Title cannot exceed 255 characters.")
+    .max(300, "Title cannot exceed 300 characters.")
     .optional(),
   research_query: z
     .string()
@@ -29,8 +30,10 @@ const newResearchSchema = z.object({
 
 export function NewResearchPage() {
   const navigate = useNavigate();
-  const { preferences, registerSessionId } = useApp();
+  const { preferences, bumpWorkspaceVersion } = useApp();
+  const { showSuccess, showError } = useToastNotification();
   const [submitError, setSubmitError] = useState(null);
+  const submittingLockRef = useRef(false);
 
   const {
     register,
@@ -56,24 +59,24 @@ export function NewResearchPage() {
   };
 
   const onSubmit = async (values) => {
+    if (submittingLockRef.current) return;
+    submittingLockRef.current = true;
     setSubmitError(null);
+
     try {
       const response = await startResearchSession(values);
-      registerSessionId({
-        session_id: response.session_id,
-        title: values.title || values.research_query.slice(0, 80),
-        research_query: values.research_query,
-        research_depth: values.research_depth,
-        status: response.status || "pending",
-        created_at: new Date().toISOString(),
-      });
+      bumpWorkspaceVersion();
+      showSuccess(
+        "Research Session Queued",
+        `Session created (${response.status}). Autonomous workflow execution has started.`
+      );
       navigate(`/research/${response.session_id}`);
     } catch (err) {
-      setSubmitError(
-        err.normalized?.isNetworkError
-          ? "Cannot reach FastAPI backend on POST /api/v1/agent/research. Start the backend server or verify VITE_API_BASE_URL."
-          : err.normalized?.message || "Failed to launch research session."
-      );
+      const msg = err.normalized?.message || "Failed to start research session.";
+      setSubmitError(msg);
+      showError("Could Not Start Research", msg);
+    } finally {
+      submittingLockRef.current = false;
     }
   };
 
@@ -84,8 +87,8 @@ export function NewResearchPage() {
           Launch Autonomous Research
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Define your research objective. The LangGraph orchestrator will decompose sub-tasks,
-          search live sources, verify claims, and pause for human approval before final PDF export.
+          Submit a research objective to FastAPI. Session creation immediately dispatches the
+          asynchronous LangGraph multi-agent pipeline and redirects you to track live execution.
         </p>
       </div>
 
@@ -98,7 +101,7 @@ export function NewResearchPage() {
           <CardHeader>
             <CardTitle>Research Objective</CardTitle>
             <CardDescription>
-              Validated against backend POST /api/v1/agent/research schema.
+              Sent directly to POST /api/v1/agent/research.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -110,6 +113,7 @@ export function NewResearchPage() {
                 <Input
                   id="title"
                   placeholder="e.g., Frontier LLM Architectures & Reasoning Bottlenecks"
+                  disabled={isSubmitting}
                   {...register("title")}
                 />
                 {errors.title ? (
@@ -124,6 +128,7 @@ export function NewResearchPage() {
                 <Textarea
                   id="research_query"
                   rows={6}
+                  disabled={isSubmitting}
                   placeholder="Describe what the agents should investigate, compare, verify, and synthesize..."
                   {...register("research_query")}
                 />
@@ -145,6 +150,7 @@ export function NewResearchPage() {
                       <button
                         key={option.value}
                         type="button"
+                        disabled={isSubmitting}
                         onClick={() =>
                           setValue("research_depth", option.value, { shouldValidate: true })
                         }
@@ -176,7 +182,7 @@ export function NewResearchPage() {
                   Agents pause at Human Review before final completion.
                 </p>
                 <Button type="submit" size="lg" disabled={isSubmitting}>
-                  {isSubmitting ? "Launching Agents..." : "Start Research Session"}
+                  {isSubmitting ? "Creating & Dispatching..." : "Start Research Session"}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
@@ -184,7 +190,6 @@ export function NewResearchPage() {
           </CardContent>
         </Card>
 
-        {/* Prompt templates */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -198,6 +203,7 @@ export function NewResearchPage() {
               <button
                 key={template.title}
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => applyTemplate(template)}
                 className="w-full rounded-xl border border-border bg-background/70 p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent/50"
               >

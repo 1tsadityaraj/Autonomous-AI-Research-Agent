@@ -1,5 +1,5 @@
-import React from "react";
-import { Download, FileText } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Download, FileText, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -10,15 +10,51 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { getReportDownloadUrl } from "@/services/reportService";
+import { ErrorBanner } from "@/components/common/ErrorBanner";
+import { fetchReportPdfBlob } from "@/services/reportService";
 import { formatDateTime } from "@/utils/formatters";
 
 export function PdfPreviewModal({ open, onOpenChange, report, onDownload }) {
-  if (!report) return null;
+  const [blobUrl, setBlobUrl] = useState(null);
+  const [loadingPdf, setLoadingPdf] = useState(false);
+  const [previewError, setPreviewError] = useState(null);
 
-  const pdfUrl = report.pdf_available
-    ? getReportDownloadUrl(report.id, report.session_id)
-    : null;
+  useEffect(() => {
+    let active = true;
+    let objectUrl = null;
+
+    if (!open || !report?.pdf_available) {
+      setBlobUrl(null);
+      setPreviewError(null);
+      return undefined;
+    }
+
+    setLoadingPdf(true);
+    setPreviewError(null);
+
+    fetchReportPdfBlob(report.id, report.session_id)
+      .then(({ blob }) => {
+        if (!active) return;
+        objectUrl = window.URL.createObjectURL(blob);
+        setBlobUrl(objectUrl);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPreviewError(err.normalized?.message || "Failed to load PDF preview.");
+      })
+      .finally(() => {
+        if (active) setLoadingPdf(false);
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) {
+        window.URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [open, report?.id, report?.session_id, report?.pdf_available]);
+
+  if (!report) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -33,11 +69,18 @@ export function PdfPreviewModal({ open, onOpenChange, report, onDownload }) {
           </DialogDescription>
         </DialogHeader>
 
-        {pdfUrl ? (
+        {loadingPdf ? (
+          <div className="flex h-[55vh] items-center justify-center rounded-lg border border-border bg-muted/30">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
+            <span className="text-sm text-muted-foreground">Streaming PDF preview...</span>
+          </div>
+        ) : previewError ? (
+          <ErrorBanner title="Preview Unavailable" message={previewError} />
+        ) : blobUrl ? (
           <div className="h-[60vh] w-full overflow-hidden rounded-lg border border-border bg-muted">
             <iframe
               title={`PDF Preview - ${report.title}`}
-              src={pdfUrl}
+              src={blobUrl}
               className="h-full w-full"
             />
           </div>
@@ -45,11 +88,11 @@ export function PdfPreviewModal({ open, onOpenChange, report, onDownload }) {
           <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/40 px-6 py-12 text-center">
             <FileText className="mb-3 h-10 w-10 text-muted-foreground" />
             <p className="text-sm font-semibold text-foreground">
-              Live PDF file not yet generated on backend
+              PDF file has not been generated for this report version
             </p>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
               {report.executive_summary ||
-                "Trigger PDF generation from the session detail view when the PostgreSQL & ReportLab backend is connected."}
+                "Trigger PDF generation on the research session detail page first."}
             </p>
           </div>
         )}

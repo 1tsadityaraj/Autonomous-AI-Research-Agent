@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -20,14 +20,18 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { useApp } from "@/context/AppContext";
 import { listResearchSessions } from "@/services/researchService";
-import { ACTIVE_SESSION_STATUSES } from "@/constants/research";
 import { formatPercent, formatRelativeTime, truncateText } from "@/utils/formatters";
 
 export function DashboardPage() {
-  const { recentSessionIds, backendStatus } = useApp();
+  const { backendStatus, workspaceVersion, refreshHealth } = useApp();
   const [sessions, setSessions] = useState([]);
-  const [isDemoData, setIsDemoData] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [summary, setSummary] = useState({
+    total_sessions: 0,
+    active_sessions: 0,
+    awaiting_approval_sessions: 0,
+    completed_sessions: 0,
+    failed_sessions: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -35,28 +39,21 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await listResearchSessions(recentSessionIds);
+      const result = await listResearchSessions({ page: 1, pageSize: 5, sort: "newest" });
       setSessions(result.sessions || []);
-      setIsDemoData(Boolean(result.isDemoData));
-      setNotice(result.notice || "");
+      if (result.summary) {
+        setSummary(result.summary);
+      }
     } catch (err) {
       setError(err.normalized?.message || "Failed to load workspace dashboard.");
     } finally {
       setLoading(false);
     }
-  }, [recentSessionIds]);
+  }, []);
 
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard]);
-
-  const metrics = useMemo(() => {
-    const total = sessions.length;
-    const active = sessions.filter((s) => ACTIVE_SESSION_STATUSES.has(s.status)).length;
-    const pendingReviews = sessions.filter((s) => s.status === "awaiting_approval").length;
-    const completed = sessions.filter((s) => s.status === "completed").length;
-    return { total, active, pendingReviews, completed };
-  }, [sessions]);
+  }, [loadDashboard, workspaceVersion]);
 
   if (loading) {
     return <LoadingState label="Loading autonomous research workspace..." rows={4} />;
@@ -64,7 +61,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header row */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Research Workspace</h1>
@@ -74,9 +70,7 @@ export function DashboardPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <Button asChild variant="outline">
-            <Link to="/reviews">
-              Review Queue ({metrics.pendingReviews})
-            </Link>
+            <Link to="/reviews">Review Queue ({summary.awaiting_approval_sessions})</Link>
           </Button>
           <Button asChild>
             <Link to="/research/new">
@@ -87,48 +81,49 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {error ? <ErrorBanner message={error} onRetry={loadDashboard} /> : null}
-      {notice ? (
+      {error ? (
         <ErrorBanner
-          variant="info"
-          title={isDemoData ? "Sample Workspace Data Active" : "Workspace Sync Notice"}
-          message={notice}
+          title="Unable to load live research sessions"
+          message={error}
+          onRetry={() => {
+            refreshHealth();
+            loadDashboard();
+          }}
         />
       ) : null}
 
-      {/* KPI cards */}
+      {/* Real KPI Cards from PostgreSQL / SQLAlchemy */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           title="Total Sessions"
-          value={metrics.total}
-          subtitle={isDemoData ? "Sample dataset" : "Tracked research projects"}
+          value={summary.total_sessions}
+          subtitle="Persisted research projects"
           icon={FolderKanban}
           tone="primary"
         />
         <KpiCard
           title="Active Workflows"
-          value={metrics.active}
+          value={summary.active_sessions}
           subtitle="Planning, searching, or verifying"
           icon={Activity}
           tone="indigo"
         />
         <KpiCard
           title="Pending Approvals"
-          value={metrics.pendingReviews}
+          value={summary.awaiting_approval_sessions}
           subtitle="Drafts paused at human review gate"
           icon={Clock}
           tone="warning"
         />
         <KpiCard
           title="Completed Reports"
-          value={metrics.completed}
+          value={summary.completed_sessions}
           subtitle="Approved & finalized deliverables"
           icon={CheckCircle2}
           tone="success"
         />
       </div>
 
-      {/* Main grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent sessions */}
         <Card className="lg:col-span-2">
@@ -136,7 +131,7 @@ export function DashboardPage() {
             <div>
               <CardTitle>Recent Research Sessions</CardTitle>
               <CardDescription>
-                Live execution progress and claim counts per project
+                Live execution progress, sources, and verified claim counts
               </CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
@@ -158,7 +153,7 @@ export function DashboardPage() {
                 }
               />
             ) : (
-              sessions.slice(0, 5).map((session) => (
+              sessions.map((session) => (
                 <Link
                   key={session.session_id}
                   to={`/research/${session.session_id}`}
@@ -170,7 +165,7 @@ export function DashboardPage() {
                         {session.title || "Untitled Research Session"}
                       </h3>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {truncateText(session.research_query || session.executive_summary, 110)}
+                        {truncateText(session.research_query, 110)}
                       </p>
                     </div>
                     <StatusBadge status={session.status} />
@@ -179,7 +174,10 @@ export function DashboardPage() {
                   <div className="mt-3 space-y-1.5">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>
-                        Stage: <strong className="text-foreground">{session.current_stage || session.status}</strong>
+                        Stage:{" "}
+                        <strong className="text-foreground">
+                          {session.current_stage || session.status}
+                        </strong>
                       </span>
                       <span>{formatPercent(session.progress_percent)}</span>
                     </div>
@@ -190,7 +188,9 @@ export function DashboardPage() {
                     <span>{session.sources_count ?? 0} sources</span>
                     <span>{session.findings_count ?? 0} findings</span>
                     <span>{session.verified_claims_count ?? 0} claims verified</span>
-                    <span className="ml-auto">{formatRelativeTime(session.updated_at || session.created_at)}</span>
+                    <span className="ml-auto">
+                      {formatRelativeTime(session.updated_at || session.created_at)}
+                    </span>
                   </div>
                 </Link>
               ))
@@ -198,7 +198,7 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Side panel: System status + quick actions */}
+        {/* System Health + Quick Actions */}
         <div className="space-y-6">
           <Card>
             <CardHeader>
@@ -210,24 +210,29 @@ export function DashboardPage() {
                 <span className="text-muted-foreground">FastAPI Backend</span>
                 <span
                   className={`font-medium ${
-                    backendStatus.reachable ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
+                    backendStatus.reachable
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
                   }`}
                 >
-                  {backendStatus.reachable ? "Healthy" : "Unreachable"}
+                  {backendStatus.reachable ? "Healthy" : "Offline"}
                 </span>
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
-                <span className="text-muted-foreground">PostgreSQL Store</span>
+                <span className="text-muted-foreground">Database Engine</span>
                 <span
                   className={`font-medium ${
-                    backendStatus.databaseConnected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                    backendStatus.databaseConnected
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-amber-600 dark:text-amber-400"
                   }`}
                 >
-                  {backendStatus.databaseConnected ? "Connected" : "Not Connected"}
+                  {backendStatus.databaseConnected ? "Connected" : "Unavailable"}
                 </span>
               </div>
               <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                Orchestration stack: LangGraph multi-agent planner, Gemini synthesis, Tavily web search, and ReportLab PDF engine.
+                Orchestration stack: LangGraph multi-agent planner, Gemini synthesis, Tavily web
+                search, and ReportLab PDF engine.
               </div>
             </CardContent>
           </Card>

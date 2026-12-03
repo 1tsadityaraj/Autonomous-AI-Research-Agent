@@ -1,13 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { checkBackendHealth } from "@/services/api";
+import { listPendingReviews } from "@/services/reviewService";
 
 const PREFS_STORAGE_KEY = "ara_workspace_prefs";
-const LOCAL_SESSIONS_STORAGE_KEY = "ara_local_session_index";
 
 const DEFAULT_PREFS = {
   defaultDepth: "standard",
-  maxIterations: 3,
-  pollingIntervalMs: 4000,
+  pollingIntervalMs: 3500,
   compactTables: false,
   notifyOnApproval: true,
   notifyOnCompletion: true,
@@ -28,16 +27,9 @@ export function AppProvider({ children }) {
     }
   });
 
-  const [recentSessionIds, setRecentSessionIds] = useState(() => {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_SESSIONS_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState({
     reachable: false,
     databaseConnected: false,
@@ -55,9 +47,26 @@ export function AppProvider({ children }) {
     return status;
   }, []);
 
+  const refreshPendingReviewsCount = useCallback(async () => {
+    try {
+      const res = await listPendingReviews();
+      setPendingReviewsCount(res.total ?? res.reviews?.length ?? 0);
+    } catch {
+      setPendingReviewsCount(0);
+    }
+  }, []);
+
+  const bumpWorkspaceVersion = useCallback(() => {
+    setWorkspaceVersion((v) => v + 1);
+  }, []);
+
   useEffect(() => {
     refreshHealth();
   }, [refreshHealth]);
+
+  useEffect(() => {
+    refreshPendingReviewsCount();
+  }, [refreshPendingReviewsCount, workspaceVersion]);
 
   const updatePreferences = useCallback((patch) => {
     setPreferences((prev) => {
@@ -80,20 +89,6 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const registerSessionId = useCallback((sessionEntry) => {
-    if (!sessionEntry?.session_id) return;
-    setRecentSessionIds((prev) => {
-      const filtered = prev.filter((item) => item.session_id !== sessionEntry.session_id);
-      const next = [sessionEntry, ...filtered].slice(0, 25);
-      try {
-        window.localStorage.setItem(LOCAL_SESSIONS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors.
-      }
-      return next;
-    });
-  }, []);
-
   return (
     <AppContext.Provider
       value={{
@@ -104,8 +99,10 @@ export function AppProvider({ children }) {
         setGlobalSearchQuery,
         backendStatus,
         refreshHealth,
-        recentSessionIds,
-        registerSessionId,
+        pendingReviewsCount,
+        refreshPendingReviewsCount,
+        workspaceVersion,
+        bumpWorkspaceVersion,
       }}
     >
       {children}

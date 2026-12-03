@@ -16,6 +16,7 @@ from app.services.reporting.schemas import (
     ReportDocumentSchema,
     ReportFindingItem,
     ReportHistoryResponse,
+    ReportListResponse,
     ReportMetadataResponse,
     TopicFindingsGroup,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "ReportFindingItem",
     "ReportGenerationError",
     "ReportHistoryResponse",
+    "ReportListResponse",
     "ReportMetadataResponse",
     "ReportNotFoundError",
     "ReportValidationError",

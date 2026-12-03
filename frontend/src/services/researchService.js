@@ -1,15 +1,7 @@
-import { apiClient, ENABLE_DEMO_FALLBACK } from "@/services/api";
-import {
-  MOCK_EXECUTION_LOGS_BY_SESSION,
-  MOCK_FINDINGS_BY_SESSION,
-  MOCK_SESSIONS,
-  MOCK_SOURCES_BY_SESSION,
-  MOCK_TASKS_BY_SESSION,
-  MOCK_VERIFICATION_BY_SESSION,
-} from "@/services/mockAdapter";
+import { apiClient } from "@/services/api";
 
 /**
- * Start an autonomous research session via POST /api/v1/agent/research.
+ * Start a real autonomous research session via POST /api/v1/agent/research.
  */
 export async function startResearchSession({ research_query, research_depth, title }) {
   const payload = {
@@ -27,172 +19,80 @@ export async function startResearchSession({ research_query, research_depth, tit
  * Fetch live workflow progress via GET /api/v1/agent/research/{session_id}.
  */
 export async function getResearchSessionStatus(sessionId) {
-  try {
-    const response = await apiClient.get(`/agent/research/${sessionId}`);
-    return {
-      data: response.data,
-      isDemoData: false,
-    };
-  } catch (error) {
-    if (ENABLE_DEMO_FALLBACK) {
-      const mock = MOCK_SESSIONS.find((s) => s.session_id === sessionId);
-      if (mock) {
-        return { data: mock, isDemoData: true };
-      }
-    }
-    throw error;
-  }
+  const response = await apiClient.get(`/agent/research/${encodeURIComponent(sessionId)}`);
+  return response.data;
 }
 
 /**
- * Fetch sources collected for a session via GET /api/v1/research/{session_id}/sources.
+ * List, filter, search, and paginate persisted research sessions:
+ * GET /api/v1/research/sessions
+ */
+export async function listResearchSessions({
+  status = "all",
+  search = "",
+  sort = "newest",
+  page = 1,
+  pageSize = 12,
+} = {}) {
+  const params = {
+    sort,
+    page,
+    page_size: pageSize,
+  };
+  if (status && status !== "all") {
+    params.status = status;
+  }
+  if (search && search.trim()) {
+    params.search = search.trim();
+  }
+  const response = await apiClient.get("/research/sessions", { params });
+  return response.data;
+}
+
+/**
+ * Fetch decomposed subtasks: GET /api/v1/research/{session_id}/tasks
+ */
+export async function getSessionTasks(sessionId) {
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/tasks`);
+  return response.data;
+}
+
+/**
+ * Fetch synthesized findings: GET /api/v1/research/{session_id}/findings
+ */
+export async function getSessionFindings(sessionId) {
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/findings`);
+  return response.data;
+}
+
+/**
+ * Fetch agent execution logs & telemetry: GET /api/v1/research/{session_id}/executions
+ */
+export async function getSessionExecutions(sessionId) {
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/executions`);
+  return response.data;
+}
+
+/**
+ * Fetch sources collected for a session: GET /api/v1/research/{session_id}/sources
  */
 export async function getSessionSources(sessionId) {
-  try {
-    const response = await apiClient.get(`/research/${sessionId}/sources`);
-    return { ...response.data, isDemoData: false };
-  } catch (error) {
-    if (ENABLE_DEMO_FALLBACK && MOCK_SOURCES_BY_SESSION[sessionId]) {
-      const sources = MOCK_SOURCES_BY_SESSION[sessionId];
-      return {
-        session_id: sessionId,
-        total_sources: sources.length,
-        sources,
-        isDemoData: true,
-      };
-    }
-    return {
-      session_id: sessionId,
-      total_sources: 0,
-      sources: [],
-      isDemoData: false,
-      error: error.normalized?.message || "Sources unavailable",
-    };
-  }
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/sources`);
+  return response.data;
 }
 
 /**
- * Fetch claim verification summary and claims via GET /api/v1/research/{session_id}/verification.
+ * Fetch claim verification summary and claims: GET /api/v1/research/{session_id}/verification
  */
 export async function getSessionVerification(sessionId) {
-  try {
-    const response = await apiClient.get(`/research/${sessionId}/verification`);
-    return { ...response.data, isDemoData: false };
-  } catch (error) {
-    if (ENABLE_DEMO_FALLBACK && MOCK_VERIFICATION_BY_SESSION[sessionId]) {
-      return { ...MOCK_VERIFICATION_BY_SESSION[sessionId], isDemoData: true };
-    }
-    return {
-      session_id: sessionId,
-      summary: {
-        total_claims_extracted: 0,
-        supported_claims: 0,
-        partially_supported_claims: 0,
-        contradicted_claims: 0,
-        insufficient_evidence_claims: 0,
-        unverified_claims: 0,
-        independent_source_count: 0,
-        citation_coverage_percentage: 0,
-      },
-      claims: [],
-      isDemoData: false,
-      error: error.normalized?.message || "Verification metrics unavailable",
-    };
-  }
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/verification`);
+  return response.data;
 }
 
 /**
- * Fetch formatted citations via GET /api/v1/research/{session_id}/citations.
+ * Fetch formatted citations linked to claims and findings: GET /api/v1/research/{session_id}/citations
  */
 export async function getSessionCitations(sessionId) {
-  try {
-    const response = await apiClient.get(`/research/${sessionId}/citations`);
-    return { ...response.data, isDemoData: false };
-  } catch {
-    return {
-      session_id: sessionId,
-      total_citations: 0,
-      citations: [],
-      isDemoData: false,
-    };
-  }
-}
-
-/**
- * List research sessions.
- * Since GET /api/v1/research/sessions is not yet exposed in the backend, this tries the
- * expected endpoint first, hydrates any locally created session IDs from /agent/research/{id},
- * and uses the separated mock adapter when demo fallback is enabled.
- */
-export async function listResearchSessions(recentSessions = []) {
-  try {
-    const response = await apiClient.get("/research/sessions", { timeout: 5000 });
-    const items = Array.isArray(response.data) ? response.data : response.data?.sessions || [];
-    return {
-      sessions: items,
-      isDemoData: false,
-      endpointMissing: false,
-    };
-  } catch (error) {
-    const hydrated = [];
-    for (const entry of recentSessions) {
-      try {
-        const res = await apiClient.get(`/agent/research/${entry.session_id}`, { timeout: 4000 });
-        hydrated.push({
-          ...entry,
-          ...res.data,
-          created_at: entry.created_at || new Date().toISOString(),
-        });
-      } catch {
-        // Keep locally known metadata only if backend cannot be reached for that session.
-      }
-    }
-
-    if (hydrated.length > 0) {
-      return {
-        sessions: hydrated,
-        isDemoData: false,
-        endpointMissing: true,
-        notice:
-          "Showing sessions created in this browser. Bulk GET /api/v1/research/sessions is not yet implemented in the backend.",
-      };
-    }
-
-    if (ENABLE_DEMO_FALLBACK) {
-      return {
-        sessions: MOCK_SESSIONS,
-        isDemoData: true,
-        endpointMissing: Boolean(error.normalized?.isNotImplemented),
-        notice: error.normalized?.isNetworkError
-          ? "Backend API unreachable — displaying sample sessions from demo adapter."
-          : "Backend bulk session listing endpoint is not yet implemented — displaying sample demo sessions.",
-      };
-    }
-
-    throw error;
-  }
-}
-
-/**
- * Retrieve sub-tasks, findings, and logs when available (uses demo data only for demo sessions).
- */
-export function getSessionSupplementaryDetails(sessionId, isDemoSession = false) {
-  if (!isDemoSession) {
-    return {
-      tasks: [],
-      findings: [],
-      logs: [],
-      tasksAvailable: false,
-      findingsAvailable: false,
-      logsAvailable: false,
-    };
-  }
-  return {
-    tasks: MOCK_TASKS_BY_SESSION[sessionId] || [],
-    findings: MOCK_FINDINGS_BY_SESSION[sessionId] || [],
-    logs: MOCK_EXECUTION_LOGS_BY_SESSION[sessionId] || [],
-    tasksAvailable: Boolean(MOCK_TASKS_BY_SESSION[sessionId]?.length),
-    findingsAvailable: Boolean(MOCK_FINDINGS_BY_SESSION[sessionId]?.length),
-    logsAvailable: Boolean(MOCK_EXECUTION_LOGS_BY_SESSION[sessionId]?.length),
-  };
+  const response = await apiClient.get(`/research/${encodeURIComponent(sessionId)}/citations`);
+  return response.data;
 }

@@ -17,6 +17,7 @@ from app.services.reporting import (
     PDFGenerator,
     ReportBuilder,
     ReportHistoryResponse,
+    ReportListResponse,
     ReportMetadataResponse,
     ReportNotFoundError,
     ReportValidator,
@@ -52,6 +53,52 @@ def _to_metadata_response(report: ResearchReport) -> ReportMetadataResponse:
         pdf_available=bool(report.pdf_path),
         created_at=report.created_at,
         updated_at=report.updated_at,
+    )
+
+
+@router.get(
+    "",
+    response_model=ReportListResponse,
+    summary="List generated reports across research sessions",
+)
+def list_reports(
+    status_filter: str | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=200),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_session_db),
+) -> ReportListResponse:
+    """List persisted ResearchReport records ordered newest-first."""
+    filters = []
+    if status_filter and status_filter != "all":
+        filters.append(ResearchReport.status == status_filter)
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        filters.append(
+            ResearchReport.title.ilike(pattern) | ResearchReport.executive_summary.ilike(pattern)
+        )
+
+    total = int(
+        db.execute(
+            select(func.count()).select_from(ResearchReport).where(*filters)
+        ).scalar_one()
+    )
+    rows = list(
+        db.execute(
+            select(ResearchReport)
+            .where(*filters)
+            .order_by(ResearchReport.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        .scalars()
+        .all()
+    )
+    return ReportListResponse(
+        total=total,
+        page=page,
+        page_size=page_size,
+        reports=[_to_metadata_response(r) for r in rows],
     )
 
 

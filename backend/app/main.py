@@ -14,10 +14,13 @@ from app.agents import (
 )
 from app.api.routes.agent import AgentWorkflowRunner
 from app.api.routes.agent import router as agent_router
+from app.api.routes.analytics import router as analytics_router
 from app.api.routes.health import router as health_router
 from app.api.routes.llm import router as llm_router
 from app.api.routes.reports import router as reports_router
 from app.api.routes.research import router as research_dev_router
+from app.api.routes.reviews import router as reviews_router
+from app.api.routes.sessions import router as sessions_router
 from app.api.routes.verification import router as verification_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
@@ -120,12 +123,16 @@ def create_app(
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
     )
 
     register_exception_handlers(app)
     app.include_router(health_router, prefix=cfg.api_v1_prefix)
+    app.include_router(sessions_router, prefix=cfg.api_v1_prefix)
     app.include_router(verification_router, prefix=cfg.api_v1_prefix)
     app.include_router(reports_router, prefix=cfg.api_v1_prefix)
+    app.include_router(reviews_router, prefix=cfg.api_v1_prefix)
+    app.include_router(analytics_router, prefix=cfg.api_v1_prefix)
     if cfg.app_env in {"development", "test"}:
         app.include_router(agent_router, prefix=cfg.api_v1_prefix)
     if cfg.app_env == "development":

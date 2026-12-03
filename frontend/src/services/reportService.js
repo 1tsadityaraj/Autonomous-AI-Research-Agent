@@ -1,11 +1,40 @@
-import { API_BASE_URL, apiClient, ENABLE_DEMO_FALLBACK } from "@/services/api";
-import { MOCK_REPORTS } from "@/services/mockAdapter";
+import { API_BASE_URL, apiClient } from "@/services/api";
+
+function extractFilenameFromHeader(disposition, fallback) {
+  if (!disposition) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].replace(/["']/g, ""));
+    } catch {
+      return utf8Match[1].replace(/["']/g, "");
+    }
+  }
+  const simpleMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  return simpleMatch?.[1] || fallback;
+}
+
+/**
+ * List generated PDF reports across all sessions: GET /api/v1/reports
+ */
+export async function listReportsCatalog({
+  status = "all",
+  search = "",
+  page = 1,
+  pageSize = 20,
+} = {}) {
+  const params = { page, page_size: pageSize };
+  if (status && status !== "all") params.status = status;
+  if (search && search.trim()) params.search = search.trim();
+  const response = await apiClient.get("/reports", { params });
+  return response.data;
+}
 
 /**
  * Trigger PDF report generation for a session: POST /api/v1/reports/{session_id}/generate
  */
 export async function generateSessionReport(sessionId) {
-  const response = await apiClient.post(`/reports/${sessionId}/generate`);
+  const response = await apiClient.post(`/reports/${encodeURIComponent(sessionId)}/generate`);
   return response.data;
 }
 
@@ -13,33 +42,15 @@ export async function generateSessionReport(sessionId) {
  * Fetch all report versions for a session: GET /api/v1/reports/{session_id}/history
  */
 export async function getSessionReportHistory(sessionId) {
-  try {
-    const response = await apiClient.get(`/reports/${sessionId}/history`);
-    return {
-      ...response.data,
-      isDemoData: false,
-    };
-  } catch (error) {
-    if (ENABLE_DEMO_FALLBACK) {
-      const matches = MOCK_REPORTS.filter((r) => r.session_id === sessionId);
-      if (matches.length > 0) {
-        return {
-          session_id: sessionId,
-          total_versions: matches.length,
-          reports: matches,
-          isDemoData: true,
-        };
-      }
-    }
-    throw error;
-  }
+  const response = await apiClient.get(`/reports/${encodeURIComponent(sessionId)}/history`);
+  return response.data;
 }
 
 /**
  * Fetch metadata for a single report: GET /api/v1/reports/{report_id}
  */
 export async function getReportMetadata(reportId) {
-  const response = await apiClient.get(`/reports/${reportId}`);
+  const response = await apiClient.get(`/reports/${encodeURIComponent(reportId)}`);
   return response.data;
 }
 
@@ -53,14 +64,24 @@ export function getReportDownloadUrl(reportId, sessionId) {
 }
 
 /**
- * Download report PDF blob cleanly via Axios.
+ * Fetch binary PDF Blob cleanly via Axios for preview or download.
  */
-export async function downloadReportPdf(reportId, sessionId, filename = "research-report.pdf") {
-  const response = await apiClient.get(`/reports/${reportId}/download`, {
+export async function fetchReportPdfBlob(reportId, sessionId, fallbackFilename = "research-report.pdf") {
+  const response = await apiClient.get(`/reports/${encodeURIComponent(reportId)}/download`, {
     params: sessionId ? { session_id: sessionId } : undefined,
     responseType: "blob",
   });
+  const disposition = response.headers?.["content-disposition"];
+  const filename = extractFilenameFromHeader(disposition, fallbackFilename);
   const blob = new Blob([response.data], { type: "application/pdf" });
+  return { blob, filename };
+}
+
+/**
+ * Download report PDF binary Blob and trigger browser save using Content-Disposition filename.
+ */
+export async function downloadReportPdf(reportId, sessionId, fallbackFilename = "research-report.pdf") {
+  const { blob, filename } = await fetchReportPdfBlob(reportId, sessionId, fallbackFilename);
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -69,43 +90,5 @@ export async function downloadReportPdf(reportId, sessionId, filename = "researc
   link.click();
   link.remove();
   window.URL.revokeObjectURL(url);
-  return true;
-}
-
-/**
- * List available reports across known sessions (uses /reports/{session_id}/history or demo catalog).
- */
-export async function listReportsCatalog(recentSessions = []) {
-  const collected = [];
-  for (const entry of recentSessions) {
-    try {
-      const history = await getSessionReportHistory(entry.session_id);
-      if (Array.isArray(history.reports)) {
-        collected.push(...history.reports);
-      }
-    } catch {
-      // Session may not have generated reports yet.
-    }
-  }
-
-  if (collected.length > 0) {
-    return {
-      reports: collected,
-      isDemoData: false,
-    };
-  }
-
-  if (ENABLE_DEMO_FALLBACK) {
-    return {
-      reports: MOCK_REPORTS,
-      isDemoData: true,
-      notice:
-        "Displaying sample report records. Generate a live report inside a completed session or ensure PostgreSQL + ReportLab backend is running.",
-    };
-  }
-
-  return {
-    reports: [],
-    isDemoData: false,
-  };
+  return filename;
 }

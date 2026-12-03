@@ -10,13 +10,14 @@ import { ErrorBanner } from "@/components/common/ErrorBanner";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PdfPreviewModal } from "@/components/reports/PdfPreviewModal";
 import { useApp } from "@/context/AppContext";
+import { useToastNotification } from "@/context/ToastContext";
 import { downloadReportPdf, listReportsCatalog } from "@/services/reportService";
 import { formatDateTime } from "@/utils/formatters";
 
 export function ReportsPage() {
-  const { recentSessionIds } = useApp();
+  const { workspaceVersion } = useApp();
+  const { showSuccess, showError } = useToastNotification();
   const [reports, setReports] = useState([]);
-  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedReport, setSelectedReport] = useState(null);
@@ -25,39 +26,37 @@ export function ReportsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await listReportsCatalog(recentSessionIds);
+      const res = await listReportsCatalog({ page: 1, pageSize: 50 });
       setReports(res.reports || []);
-      setNotice(res.notice || "");
     } catch (err) {
       setError(err.normalized?.message || "Failed to load generated reports.");
     } finally {
       setLoading(false);
     }
-  }, [recentSessionIds]);
+  }, []);
 
   useEffect(() => {
     loadReports();
-  }, [loadReports]);
+  }, [loadReports, workspaceVersion]);
 
   const handleDownload = async (report) => {
     try {
-      await downloadReportPdf(
+      const savedName = await downloadReportPdf(
         report.id,
         report.session_id,
-        `${(report.title || "research-report").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-v${
-          report.version
-        }.pdf`
+        `research-report-${report.session_id}-v${report.version}.pdf`
       );
+      showSuccess("Report Downloaded", `Saved ${savedName}`);
     } catch (err) {
-      setError(
-        err.normalized?.message ||
-          "Unable to download PDF. Ensure the backend ReportLab PDF file has been generated."
+      showError(
+        "Download Failed",
+        err.normalized?.message || "PDF file is unavailable on the backend."
       );
     }
   };
 
   if (loading) {
-    return <LoadingState label="Loading research reports catalog..." rows={3} />;
+    return <LoadingState label="Loading persisted PDF reports..." rows={3} />;
   }
 
   return (
@@ -66,7 +65,7 @@ export function ReportsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Research Reports</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Preview citation-backed PDF deliverables, inspect version history, and export reports.
+            Preview citation-backed PDF deliverables, inspect version history, and export files.
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={loadReports}>
@@ -75,13 +74,12 @@ export function ReportsPage() {
       </div>
 
       {error ? <ErrorBanner message={error} onRetry={loadReports} /> : null}
-      {notice ? <ErrorBanner variant="info" title="Report Catalog Notice" message={notice} /> : null}
 
       {reports.length === 0 ? (
         <EmptyState
           icon={FileText}
           title="No reports generated yet"
-          description="Complete or trigger PDF generation on a research session to view deliverables here."
+          description="Complete or trigger PDF generation on a research session to see deliverables here."
           action={
             <Button asChild variant="outline">
               <Link to="/research/history">Browse Research Sessions</Link>
@@ -100,7 +98,7 @@ export function ReportsPage() {
                       <History className="mr-1 h-3 w-3" />v{report.version}
                     </Badge>
                     <Badge variant={report.pdf_available ? "success" : "neutral"}>
-                      {report.pdf_available ? "PDF Ready" : "Metadata / Demo"}
+                      {report.pdf_available ? "PDF Ready" : "No PDF File"}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
                       Created {formatDateTime(report.created_at)}

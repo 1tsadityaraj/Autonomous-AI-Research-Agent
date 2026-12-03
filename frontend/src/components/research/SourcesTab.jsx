@@ -4,15 +4,15 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { formatShortDate, humanizeKey } from "@/utils/formatters";
+import { formatDateTime, formatShortDate, humanizeKey } from "@/utils/formatters";
 
 export function SourcesTab({ sources = [] }) {
   if (!sources.length) {
     return (
       <EmptyState
         icon={Globe}
-        title="No verified sources collected yet"
-        description="As Tavily search and content extraction run, primary sources, credibility scores, and URLs will appear here."
+        title="No sources collected yet"
+        description="As Tavily search and content extraction run, primary sources, credibility ratings, and URLs will appear here."
       />
     );
   }
@@ -32,6 +32,9 @@ export function SourcesTab({ sources = [] }) {
                   {source.source_type ? (
                     <Badge variant="secondary">{humanizeKey(source.source_type)}</Badge>
                   ) : null}
+                  {source.has_extracted_content ? (
+                    <Badge variant="success">Extracted</Badge>
+                  ) : null}
                 </div>
                 <h4 className="text-sm font-semibold text-foreground">{source.title}</h4>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -40,6 +43,9 @@ export function SourcesTab({ sources = [] }) {
                   {source.published_date ? (
                     <span>Published {formatShortDate(source.published_date)}</span>
                   ) : null}
+                  {source.evaluated_at ? (
+                    <span>Evaluated {formatDateTime(source.evaluated_at)}</span>
+                  ) : null}
                 </div>
               </div>
 
@@ -47,7 +53,7 @@ export function SourcesTab({ sources = [] }) {
                 <a
                   href={source.url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer noopener"
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-primary hover:bg-accent"
                 >
                   Open Source

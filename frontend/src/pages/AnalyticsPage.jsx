@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Bar,
   BarChart,
@@ -13,88 +14,144 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Activity, CheckCircle2, Clock, ShieldCheck } from "lucide-react";
+import { Activity, CheckCircle2, Clock, PlusCircle, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoadingState } from "@/components/common/LoadingState";
 import { ErrorBanner } from "@/components/common/ErrorBanner";
 import { EmptyState } from "@/components/common/EmptyState";
 import { KpiCard } from "@/components/dashboard/KpiCard";
+import { useApp } from "@/context/AppContext";
 import { getAnalyticsSummary } from "@/services/analyticsService";
-import { formatDuration, formatPercent } from "@/utils/formatters";
+import { formatDuration, formatPercent, humanizeKey } from "@/utils/formatters";
+
+const STATUS_COLORS = {
+  completed: "#10b981",
+  awaiting_approval: "#f59e0b",
+  planning: "#2563eb",
+  researching: "#3b82f6",
+  analyzing: "#6366f1",
+  verifying: "#d97706",
+  pending: "#64748b",
+  failed: "#ef4444",
+  cancelled: "#94a3b8",
+};
 
 export function AnalyticsPage() {
+  const { workspaceVersion } = useApp();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
-    const result = await getAnalyticsSummary();
-    setData(result);
-    setLoading(false);
+    setError(null);
+    try {
+      const result = await getAnalyticsSummary();
+      setData(result);
+    } catch (err) {
+      setError(err.normalized?.message || "Failed to load research analytics.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     loadAnalytics();
-  }, [loadAnalytics]);
+  }, [loadAnalytics, workspaceVersion]);
 
   if (loading) {
-    return <LoadingState label="Loading research analytics..." rows={4} />;
+    return <LoadingState label="Computing live database analytics..." rows={4} />;
   }
 
-  if (!data || data.unavailable) {
+  if (error) {
+    return <ErrorBanner title="Analytics Unavailable" message={error} onRetry={loadAnalytics} />;
+  }
+
+  const kpis = data?.kpis || {};
+  if (!kpis.total_sessions) {
     return (
-      <EmptyState
-        title="Analytics unavailable"
-        description="No backend analytics summary endpoint is configured and demo fallback is disabled."
-      />
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Research Analytics</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Metrics calculated directly from persisted research sessions, verification records, and
+            agent telemetry.
+          </p>
+        </div>
+        <EmptyState
+          title="No analytics data recorded yet"
+          description="Run your first autonomous research session to populate completion rates, citation coverage, and agent latency charts."
+          action={
+            <Button asChild>
+              <Link to="/research/new">
+                <PlusCircle className="h-4 w-4" />
+                Start First Research
+              </Link>
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
-  const { kpis, statusDistribution, activityTimeline, credibilityBreakdown, agentPerformance } = data;
+  const statusData = (data.status_distribution || []).map((item) => ({
+    name: humanizeKey(item.status),
+    value: item.count,
+    color: STATUS_COLORS[item.status] || "#2563eb",
+  }));
+
+  const credibilityData = (data.credibility_breakdown || []).map((item) => ({
+    tier: humanizeKey(item.credibility_status),
+    count: item.count,
+  }));
+
+  const agentData = (data.agent_performance || []).map((item) => ({
+    agent: humanizeKey(item.agent_name),
+    avgSeconds: item.avg_seconds,
+  }));
+
+  const timelineData = (data.activity_timeline || []).map((item) => ({
+    day: item.day,
+    sessions: item.sessions,
+    verifiedClaims: item.verified_claims,
+  }));
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Research Analytics</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Monitor verification coverage, agent execution latency, and session completion trends.
+          Live metrics computed from persisted sessions, verified claims, sources, and agent runs.
         </p>
       </div>
-
-      {data.isSampleData ? (
-        <ErrorBanner
-          variant="info"
-          title="Sample Analytics Data"
-          message={data.notice}
-        />
-      ) : null}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           title="Total Sessions"
-          value={kpis.totalSessions}
-          subtitle={data.isSampleData ? "Sample metrics" : "All time"}
+          value={kpis.total_sessions}
+          subtitle={`${kpis.failed_sessions} failed (${formatPercent(kpis.failure_rate, 1)})`}
           icon={Activity}
           tone="primary"
         />
         <KpiCard
-          title="Success Rate"
-          value={formatPercent(kpis.completionRate, 1)}
-          subtitle="Completed vs. initiated"
+          title="Completion Rate"
+          value={formatPercent(kpis.completion_rate, 1)}
+          subtitle={`${kpis.completed_sessions} completed session(s)`}
           icon={CheckCircle2}
           tone="success"
         />
         <KpiCard
-          title="Avg. Citation Coverage"
-          value={formatPercent(kpis.averageVerificationCoverage, 1)}
-          subtitle={`${kpis.averageSourcesPerSession} sources / session`}
+          title="Verification Coverage"
+          value={formatPercent(kpis.average_verification_coverage, 1)}
+          subtitle={`${kpis.average_sources_per_session} avg sources / session`}
           icon={ShieldCheck}
           tone="indigo"
         />
         <KpiCard
-          title="Avg. Run Duration"
-          value={formatDuration(kpis.averageCompletionSeconds)}
-          subtitle="End-to-end draft time"
+          title="Avg. Agent Duration"
+          value={formatDuration(kpis.average_execution_seconds)}
+          subtitle="Mean stage latency"
           icon={Clock}
           tone="warning"
         />
@@ -104,31 +161,35 @@ export function AnalyticsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Research Activity Over Time</CardTitle>
-            <CardDescription>Daily sessions vs. verified claims audited</CardDescription>
+            <CardDescription>Daily persisted sessions vs. verified claims audited</CardDescription>
           </CardHeader>
           <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={activityTimeline}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                <XAxis dataKey="day" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Line
-                  type="monotone"
-                  dataKey="sessions"
-                  name="Sessions"
-                  stroke="#2563eb"
-                  strokeWidth={2}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="verifiedClaims"
-                  name="Verified Claims"
-                  stroke="#10b981"
-                  strokeWidth={2}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            {timelineData.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No timeline records yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={timelineData}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                  <XAxis dataKey="day" fontSize={12} />
+                  <YAxis fontSize={12} allowDecimals={false} />
+                  <Tooltip />
+                  <Line
+                    type="monotone"
+                    dataKey="sessions"
+                    name="Sessions"
+                    stroke="#2563eb"
+                    strokeWidth={2}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="verifiedClaims"
+                    name="Verified Claims"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
@@ -141,7 +202,7 @@ export function AnalyticsPage() {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={statusDistribution}
+                  data={statusData}
                   dataKey="value"
                   nameKey="name"
                   cx="50%"
@@ -151,7 +212,7 @@ export function AnalyticsPage() {
                   paddingAngle={3}
                   label
                 >
-                  {statusDistribution.map((entry) => (
+                  {statusData.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Pie>
@@ -164,36 +225,44 @@ export function AnalyticsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Source Credibility Tiers</CardTitle>
-            <CardDescription>Automated trustworthiness evaluation distribution</CardDescription>
+            <CardDescription>Source quality distribution across collected URLs</CardDescription>
           </CardHeader>
           <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={credibilityBreakdown}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                <XAxis dataKey="tier" fontSize={12} />
-                <YAxis fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="count" name="Sources" fill="#4f46e5" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {credibilityData.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No sources collected yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={credibilityData}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                  <XAxis dataKey="tier" fontSize={12} />
+                  <YAxis fontSize={12} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Sources" fill="#4f46e5" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Agent Stage Latency (Avg Seconds)</CardTitle>
-            <CardDescription>Execution duration per LangGraph workflow node</CardDescription>
+            <CardTitle>Agent Execution Latency (Avg Seconds)</CardTitle>
+            <CardDescription>Mean runtime per LangGraph workflow node</CardDescription>
           </CardHeader>
           <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={agentPerformance} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                <XAxis type="number" fontSize={12} />
-                <YAxis type="category" dataKey="agent" width={100} fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="avgSeconds" name="Avg Seconds" fill="#0ea5e9" radius={[0, 6, 6, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {agentData.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No agent execution telemetry yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={agentData} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                  <XAxis type="number" fontSize={12} />
+                  <YAxis type="category" dataKey="agent" width={115} fontSize={12} />
+                  <Tooltip />
+                  <Bar dataKey="avgSeconds" name="Avg Seconds" fill="#0ea5e9" radius={[0, 6, 6, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
       </div>

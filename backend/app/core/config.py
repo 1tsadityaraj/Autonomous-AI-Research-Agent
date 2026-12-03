@@ -97,10 +97,18 @@ class Settings(BaseSettings):
 
     @property
     def allowed_cors_origins(self) -> list[str]:
-        """Return deduplicated list of allowed CORS origins."""
-        origins = list(self.cors_origins)
-        if self.frontend_url and self.frontend_url not in origins:
-            origins.insert(0, self.frontend_url)
+        """Return deduplicated non-wildcard list of allowed CORS origins."""
+        candidates = list(self.cors_origins)
+        if self.frontend_url:
+            candidates.insert(0, self.frontend_url)
+        if self.app_env == "development":
+            candidates.extend(["http://localhost:5173", "http://127.0.0.1:5173"])
+
+        origins: list[str] = []
+        for origin in candidates:
+            cleaned = origin.strip().rstrip("/")
+            if cleaned and cleaned != "*" and cleaned not in origins:
+                origins.append(cleaned)
         return origins
 
 

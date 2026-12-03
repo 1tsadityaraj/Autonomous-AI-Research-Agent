@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   CheckSquare,
   Download,
+  ExternalLink,
   FileText,
   RefreshCw,
   Sparkles,
@@ -21,11 +22,14 @@ import { FindingsTab } from "@/components/research/FindingsTab";
 import { VerificationTab } from "@/components/research/VerificationTab";
 import { LogsTab } from "@/components/research/LogsTab";
 import { useApp } from "@/context/AppContext";
+import { useToastNotification } from "@/context/ToastContext";
 import { useResearchPolling } from "@/hooks/useResearchPolling";
 import {
   getSessionCitations,
+  getSessionExecutions,
+  getSessionFindings,
   getSessionSources,
-  getSessionSupplementaryDetails,
+  getSessionTasks,
   getSessionVerification,
 } from "@/services/researchService";
 import {
@@ -37,59 +41,80 @@ import { formatDateTime, formatPercent } from "@/utils/formatters";
 
 export function ResearchDetailsPage() {
   const { sessionId } = useParams();
-  const { preferences } = useApp();
-  const { statusData, isDemoData, loading, error, lastUpdatedAt, refresh, isPollingActive } =
+  const { preferences, bumpWorkspaceVersion } = useApp();
+  const { showSuccess, showError } = useToastNotification();
+  const { statusData, loading, error, lastUpdatedAt, refresh, isPollingActive } =
     useResearchPolling(sessionId, preferences.pollingIntervalMs);
 
+  const [tasks, setTasks] = useState([]);
+  const [findings, setFindings] = useState([]);
+  const [executions, setExecutions] = useState([]);
   const [sourcesData, setSourcesData] = useState({ total_sources: 0, sources: [] });
   const [verificationData, setVerificationData] = useState(null);
   const [citationsData, setCitationsData] = useState({ total_citations: 0, citations: [] });
   const [reportsHistory, setReportsHistory] = useState([]);
-  const [actionMessage, setActionMessage] = useState(null);
+  const [supportingError, setSupportingError] = useState(null);
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const loadSupportingData = useCallback(async () => {
     if (!sessionId) return;
-    const [sources, verification, citations] = await Promise.all([
-      getSessionSources(sessionId),
-      getSessionVerification(sessionId),
-      getSessionCitations(sessionId),
-    ]);
-    setSourcesData(sources);
-    setVerificationData(verification);
-    setCitationsData(citations);
-
+    setSupportingError(null);
     try {
-      const history = await getSessionReportHistory(sessionId);
-      setReportsHistory(history.reports || []);
-    } catch {
-      setReportsHistory([]);
+      const [tasksRes, findingsRes, execsRes, sourcesRes, verRes, citRes, repRes] =
+        await Promise.all([
+          getSessionTasks(sessionId),
+          getSessionFindings(sessionId),
+          getSessionExecutions(sessionId),
+          getSessionSources(sessionId),
+          getSessionVerification(sessionId),
+          getSessionCitations(sessionId),
+          getSessionReportHistory(sessionId),
+        ]);
+      setTasks(tasksRes.tasks || []);
+      setFindings(findingsRes.findings || []);
+      setExecutions(execsRes.executions || []);
+      setSourcesData(sourcesRes);
+      setVerificationData(verRes);
+      setCitationsData(citRes);
+      setReportsHistory(repRes.reports || []);
+    } catch (err) {
+      // Only show banner if session exists; missing session is already handled by statusData error
+      if (err.normalized?.status !== 404) {
+        setSupportingError(err.normalized?.message || "Failed to refresh session artifacts.");
+      }
     }
   }, [sessionId]);
 
   useEffect(() => {
-    loadSupportingData();
-  }, [loadSupportingData, statusData?.status]);
-
-  const supplementary = getSessionSupplementaryDetails(sessionId, isDemoData);
+    if (statusData) {
+      loadSupportingData();
+    }
+  }, [
+    loadSupportingData,
+    statusData?.status,
+    statusData?.completed_tasks,
+    statusData?.sources_count,
+    statusData?.findings_count,
+    statusData?.verified_claims_count,
+    statusData?.has_draft_report,
+  ]);
 
   const handleGeneratePdf = async () => {
+    if (generatingPdf) return;
     setGeneratingPdf(true);
-    setActionMessage(null);
     try {
       const report = await generateSessionReport(sessionId);
-      setActionMessage({
-        variant: "info",
-        title: `PDF Report v${report.version} Generated`,
-        message: "Report stored on backend and ready for preview or download.",
-      });
-      await loadSupportingData();
+      bumpWorkspaceVersion();
+      showSuccess(
+        `Report v${report.version} Generated`,
+        "PDF compiled and persisted cleanly on the backend."
+      );
+      await Promise.all([refresh(), loadSupportingData()]);
     } catch (err) {
-      setActionMessage({
-        variant: "error",
-        title: "Report generation failed",
-        message: err.normalized?.message || "Ensure backend PostgreSQL and ReportLab are available.",
-      });
+      showError(
+        "Report Generation Failed",
+        err.normalized?.message || "Unable to generate PDF report."
+      );
     } finally {
       setGeneratingPdf(false);
     }
@@ -97,13 +122,17 @@ export function ResearchDetailsPage() {
 
   const handleDownloadLatest = async (report) => {
     try {
-      await downloadReportPdf(report.id, sessionId, `research-report-v${report.version}.pdf`);
+      const filename = await downloadReportPdf(
+        report.id,
+        sessionId,
+        `research-report-${sessionId}-v${report.version}.pdf`
+      );
+      showSuccess("Download Started", `Saved ${filename}`);
     } catch (err) {
-      setActionMessage({
-        variant: "error",
-        title: "Download unavailable",
-        message: err.normalized?.message || "PDF file is not available for download yet.",
-      });
+      showError(
+        "Download Failed",
+        err.normalized?.message || "PDF file is not available for download."
+      );
     }
   };
 
@@ -126,23 +155,28 @@ export function ResearchDetailsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <StatusBadge status={statusData?.status} />
-            {isDemoData ? (
-              <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300">
-                Sample Demo Session
-              </span>
-            ) : isPollingActive ? (
-              <span className="text-xs text-muted-foreground">
+            {isPollingActive ? (
+              <span className="text-xs text-primary">
                 Live polling active ({Math.round(preferences.pollingIntervalMs / 1000)}s)
+              </span>
+            ) : null}
+            {statusData?.started_at ? (
+              <span className="text-xs text-muted-foreground">
+                Started {formatDateTime(statusData.started_at)}
+              </span>
+            ) : null}
+            {statusData?.completed_at ? (
+              <span className="text-xs text-muted-foreground">
+                • Finished {formatDateTime(statusData.completed_at)}
               </span>
             ) : null}
             {lastUpdatedAt ? (
               <span className="text-xs text-muted-foreground">
-                Updated {formatDateTime(lastUpdatedAt)}
+                • Synced {formatDateTime(lastUpdatedAt)}
               </span>
             ) : null}
           </div>
@@ -177,9 +211,8 @@ export function ResearchDetailsPage() {
             type="button"
             size="sm"
             variant="outline"
-            disabled={generatingPdf || isDemoData}
+            disabled={generatingPdf}
             onClick={handleGeneratePdf}
-            title={isDemoData ? "Available when connected to live backend" : undefined}
           >
             <Sparkles className="h-3.5 w-3.5" />
             {generatingPdf ? "Generating PDF..." : "Generate PDF"}
@@ -196,15 +229,14 @@ export function ResearchDetailsPage() {
       {statusData?.error_message ? (
         <ErrorBanner title="Workflow Error Reported" message={statusData.error_message} />
       ) : null}
-      {actionMessage ? (
+      {supportingError ? (
         <ErrorBanner
-          variant={actionMessage.variant}
-          title={actionMessage.title}
-          message={actionMessage.message}
+          title="Partial artifact sync error"
+          message={supportingError}
+          onRetry={loadSupportingData}
         />
       ) : null}
 
-      {/* Progress & Stage Tracker */}
       <WorkflowTracker status={statusData?.status} currentStage={statusData?.current_stage} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -249,19 +281,16 @@ export function ResearchDetailsPage() {
         </Card>
       </div>
 
-      {/* Detailed Tabs */}
       <Tabs defaultValue="overview" className="w-full">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="activity">Agent Activity</TabsTrigger>
-          <TabsTrigger value="sources">
-            Sources ({sourcesData.sources?.length || 0})
-          </TabsTrigger>
-          <TabsTrigger value="findings">Findings</TabsTrigger>
+          <TabsTrigger value="activity">Agent Activity ({tasks.length})</TabsTrigger>
+          <TabsTrigger value="sources">Sources ({sourcesData.sources?.length || 0})</TabsTrigger>
+          <TabsTrigger value="findings">Findings ({findings.length})</TabsTrigger>
           <TabsTrigger value="verification">
             Verified Claims ({verificationData?.claims?.length || 0})
           </TabsTrigger>
-          <TabsTrigger value="logs">Logs</TabsTrigger>
+          <TabsTrigger value="logs">Logs ({executions.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
@@ -269,15 +298,15 @@ export function ResearchDetailsPage() {
             <CardHeader>
               <CardTitle>Session Summary & Citations</CardTitle>
               <CardDescription>
-                Approval Status: {statusData?.approval_status || "not_ready"} • Draft Report:{" "}
-                {statusData?.has_draft_report ? "Available" : "Pending"}
+                Approval Status: {statusData?.approval_status || "pending"} • Report Status:{" "}
+                {statusData?.latest_report_status || "not generated"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               {statusData?.research_query ? (
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Original Research Prompt
+                    Research Objective
                   </p>
                   <p className="mt-1 leading-relaxed text-foreground">{statusData.research_query}</p>
                 </div>
@@ -285,7 +314,7 @@ export function ResearchDetailsPage() {
               {statusData?.executive_summary ? (
                 <div className="rounded-xl border border-border bg-muted/40 p-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Executive Summary Preview
+                    Executive Summary (Report v{statusData.latest_report_version || 1})
                   </p>
                   <p className="mt-1 leading-relaxed text-foreground">
                     {statusData.executive_summary}
@@ -300,11 +329,27 @@ export function ResearchDetailsPage() {
                   </p>
                   <ul className="space-y-2 text-xs text-muted-foreground">
                     {citationsData.citations.map((cit) => (
-                      <li key={cit.source_id} className="rounded-lg border border-border px-3 py-2">
-                        <span className="font-semibold text-foreground">
-                          [{cit.citation_number}]{" "}
-                        </span>
-                        {cit.formatted_citation || cit.title}
+                      <li
+                        key={cit.source_id}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2"
+                      >
+                        <div>
+                          <span className="font-semibold text-foreground">
+                            [{cit.citation_number}]{" "}
+                          </span>
+                          {cit.formatted_citation || cit.title}
+                        </div>
+                        {cit.url ? (
+                          <a
+                            href={cit.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
+                          >
+                            Link
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -312,7 +357,7 @@ export function ResearchDetailsPage() {
               ) : (
                 <p className="flex items-center gap-2 text-xs text-muted-foreground">
                   <FileText className="h-4 w-4" />
-                  Formatted citations populate once the Citation Engine links verified claims.
+                  Formatted citations will appear once the verification engine runs.
                 </p>
               )}
             </CardContent>
@@ -320,12 +365,7 @@ export function ResearchDetailsPage() {
         </TabsContent>
 
         <TabsContent value="activity">
-          <AgentActivityTab
-            tasks={supplementary.tasks}
-            totalTasksCount={statusData?.total_tasks || 0}
-            completedTasksCount={statusData?.completed_tasks || 0}
-            isDemoData={isDemoData}
-          />
+          <AgentActivityTab tasks={tasks} />
         </TabsContent>
 
         <TabsContent value="sources">
@@ -333,11 +373,7 @@ export function ResearchDetailsPage() {
         </TabsContent>
 
         <TabsContent value="findings">
-          <FindingsTab
-            findings={supplementary.findings}
-            findingsCount={statusData?.findings_count || 0}
-            isDemoData={isDemoData}
-          />
+          <FindingsTab findings={findings} />
         </TabsContent>
 
         <TabsContent value="verification">
@@ -345,7 +381,7 @@ export function ResearchDetailsPage() {
         </TabsContent>
 
         <TabsContent value="logs">
-          <LogsTab logs={supplementary.logs} />
+          <LogsTab executions={executions} />
         </TabsContent>
       </Tabs>
     </div>

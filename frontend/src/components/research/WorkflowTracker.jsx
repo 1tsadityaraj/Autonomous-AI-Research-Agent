@@ -1,15 +1,17 @@
 import React from "react";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
-import { WORKFLOW_STAGES } from "@/constants/research";
+import { AGENT_STAGE_INDEX_MAP, WORKFLOW_STAGES } from "@/constants/research";
 import { cn } from "@/utils/cn";
 
 function resolveStageIndex(status, currentStage) {
   if (status === "completed") return 6;
   if (status === "awaiting_approval") return 5;
-  const stageKey = currentStage || status;
-  const idx = WORKFLOW_STAGES.findIndex((item) => item.key === stageKey);
-  if (idx >= 0) return idx;
-  if (status === "pending") return 0;
+  if (currentStage && currentStage in AGENT_STAGE_INDEX_MAP) {
+    return AGENT_STAGE_INDEX_MAP[currentStage];
+  }
+  if (status && status in AGENT_STAGE_INDEX_MAP) {
+    return AGENT_STAGE_INDEX_MAP[status];
+  }
   return 0;
 }
 
@@ -38,9 +40,14 @@ export function WorkflowTracker({ status, currentStage }) {
               key={stage.key}
               className={cn(
                 "relative flex flex-col gap-1.5 rounded-lg border p-3 transition-colors",
-                isCompleted && "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/30",
-                isCurrent && !isFailed && "border-primary/40 bg-primary/5 ring-1 ring-primary/20",
-                isCurrent && isFailed && "border-rose-300 bg-rose-50/60 dark:border-rose-900/60 dark:bg-rose-950/30",
+                isCompleted &&
+                  "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/30",
+                isCurrent &&
+                  !isFailed &&
+                  "border-primary/40 bg-primary/5 ring-1 ring-primary/20",
+                isCurrent &&
+                  isFailed &&
+                  "border-rose-300 bg-rose-50/60 dark:border-rose-900/60 dark:bg-rose-950/30",
                 !isCompleted && !isCurrent && "border-border bg-background/60 opacity-75"
               )}
             >
