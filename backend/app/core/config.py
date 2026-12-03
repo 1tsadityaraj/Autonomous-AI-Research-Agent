@@ -21,13 +21,23 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # Application
+    # Application & Server
     app_name: str = "Autonomous AI Research Agent"
     app_env: Literal["development", "staging", "production", "test"] = "development"
     app_version: str = "0.1.0"
     debug: bool = False
+    host: str = "0.0.0.0"
+    port: int = Field(default=8000, ge=1, le=65535)
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
+
+    # API Rate Limiting
+    rate_limit_enabled: bool = True
+    rate_limit_requests_per_minute: int = Field(default=120, ge=5, le=10000)
+    rate_limit_mutation_rpm: int = Field(default=30, ge=2, le=5000)
+
+    # Optional Redis (reserved for multi-worker queue scaling if configured)
+    redis_url: SecretStr = Field(default=SecretStr(""))
 
     # Database & Connection Pooling
     database_url: SecretStr = Field(

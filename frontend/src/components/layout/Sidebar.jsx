@@ -33,7 +33,7 @@ export function Sidebar({
   onCloseMobile,
   pendingReviewsCount = 0,
 }) {
-  const navContent = (
+  const renderNavContent = (isMobileDrawer) => (
     <div className="flex h-full flex-col justify-between">
       <div>
         {/* Brand header */}
@@ -53,7 +53,7 @@ export function Sidebar({
               </div>
             )}
           </div>
-          {mobileOpen ? (
+          {isMobileDrawer ? (
             <button
               type="button"
               onClick={onCloseMobile}
@@ -138,7 +138,7 @@ export function Sidebar({
           collapsed ? "w-[72px]" : "w-64"
         )}
       >
-        {navContent}
+        {renderNavContent(false)}
       </aside>
 
       {/* Mobile slide-over drawer */}
@@ -150,7 +150,7 @@ export function Sidebar({
             aria-hidden="true"
           />
           <aside className="relative z-10 w-64 border-r border-border bg-card shadow-xl">
-            {navContent}
+            {renderNavContent(true)}
           </aside>
         </div>
       ) : null}

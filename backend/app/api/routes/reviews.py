@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.routes.agent import AgentWorkflowRunner, get_session_db
+from app.core.logging import get_logger
 from app.services.review import (
     ApproveReviewRequest,
     PendingReviewsResponse,
@@ -18,6 +19,7 @@ from app.services.review import (
     ReviseReviewRequest,
 )
 
+logger = get_logger(__name__)
 router = APIRouter(prefix="/reviews", tags=["human-reviews"])
 
 
@@ -78,7 +80,14 @@ def approve_report(
 ) -> ReviewActionResponse:
     """Record approval in HumanReview, mark report approved, and mark session completed."""
     comments = payload.comments if payload else None
-    return ReviewService.approve(db, session_id, comments=comments)
+    result = ReviewService.approve(db, session_id, comments=comments)
+    logger.info(
+        "Human review decision '%s' recorded for session %s (report=%s)",
+        result.decision,
+        session_id,
+        result.report_id,
+    )
+    return result
 
 
 @router.post(
@@ -98,6 +107,13 @@ async def request_report_revision(
         session_id,
         comments=payload.comments,
     )
+    logger.info(
+        "Human review decision '%s' recorded for session %s (report=%s, trigger_rerun=%s)",
+        response.decision,
+        session_id,
+        response.report_id,
+        payload.trigger_rerun,
+    )
     runner: AgentWorkflowRunner | None = getattr(request.app.state, "agent_runner", None)
     if payload.trigger_rerun and runner is not None:
         runner.start(session_obj, revision_feedback=payload.comments)
@@ -115,4 +131,11 @@ def reject_report(
     db: Session = Depends(get_session_db),
 ) -> ReviewActionResponse:
     """Record rejection in HumanReview, mark report rejected, and cancel the session."""
-    return ReviewService.reject(db, session_id, reason=payload.reason)
+    result = ReviewService.reject(db, session_id, reason=payload.reason)
+    logger.info(
+        "Human review decision '%s' recorded for session %s (report=%s)",
+        result.decision,
+        session_id,
+        result.report_id,
+    )
+    return result

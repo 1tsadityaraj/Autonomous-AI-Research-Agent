@@ -2,8 +2,9 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -24,7 +25,8 @@ from app.api.routes.sessions import router as sessions_router
 from app.api.routes.verification import router as verification_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
-from app.core.logging import configure_logging, get_logger
+from app.core.logging import configure_logging, get_logger, reset_request_id, set_request_id
+from app.core.rate_limit import RateLimitMiddleware
 from app.db.session import SessionLocal, engine
 from app.services.llm import GeminiClient, LLMService
 from app.services.reporting import LocalReportStorage, PDFGenerator
@@ -117,13 +119,36 @@ def create_app(
         lifespan=lifespan,
     )
 
+    @app.middleware("http")
+    async def request_correlation_and_security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        token = set_request_id(request_id)
+        try:
+            response = await call_next(request)
+        finally:
+            reset_request_id(token)
+        response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.url.path.startswith(cfg.api_v1_prefix):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    if cfg.rate_limit_enabled and cfg.app_env != "test":
+        app.add_middleware(
+            RateLimitMiddleware,
+            requests_per_minute=cfg.rate_limit_requests_per_minute,
+            mutation_rpm=cfg.rate_limit_mutation_rpm,
+        )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.allowed_cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Content-Disposition"],
+        expose_headers=["Content-Disposition", "X-Request-ID", "Retry-After"],
     )
 
     register_exception_handlers(app)

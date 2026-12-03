@@ -1,6 +1,7 @@
 """Pydantic v2 schemas and URL validation utilities for web research services."""
 
 from datetime import datetime
+import ipaddress
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from uuid import UUID
@@ -13,8 +14,29 @@ _TRACKING_PARAM_PREFIXES = ("utm_", "ga_", "ref_")
 _TRACKING_PARAMS = {"fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "ref"}
 
 
+_PRIVATE_HOST_SUFFIXES = (".local", ".internal", ".localhost")
+
+
+def _is_unsafe_host(hostname: str) -> bool:
+    host = hostname.strip().lower().rstrip(".")
+    if not host or host == "localhost" or any(host.endswith(s) for s in _PRIVATE_HOST_SUFFIXES):
+        return True
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
+    except ValueError:
+        return "." not in host
+
+
 def validate_http_url(url: str) -> str:
-    """Validate that `url` is a well-formed HTTP or HTTPS URL."""
+    """Validate that `url` is a public, well-formed HTTP or HTTPS URL (blocks SSRF targets)."""
     cleaned = (url or "").strip()
     if not cleaned or len(cleaned) > 2048:
         raise InvalidURLError("URL must be a non-empty string under 2048 characters.")
@@ -22,8 +44,9 @@ def validate_http_url(url: str) -> str:
     parsed = urlparse(cleaned)
     if parsed.scheme.lower() not in {"http", "https"}:
         raise InvalidURLError("Only http and https URLs are permitted.")
-    if not parsed.netloc or "." not in parsed.netloc and not parsed.netloc.startswith("localhost"):
-        raise InvalidURLError("URL must include a valid domain name.")
+    hostname = parsed.hostname or ""
+    if not parsed.netloc or _is_unsafe_host(hostname):
+        raise InvalidURLError("URL must target a valid public domain or host.")
     return cleaned
 
 

@@ -1,0 +1,42 @@
+databases:
+  - name: autonomous-research-db
+    databaseName: research_agent
+    plan: basic-256mb
+
+services:
+  - type: web
+    name: autonomous-research-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/v1/health
+    preDeployCommand: alembic upgrade head
+    dockerCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    disk:
+      name: report-storage
+      mountPath: /app/storage/reports
+      sizeGB: 5
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: REPORT_STORAGE_BACKEND
+        value: local
+      - key: REPORT_STORAGE_DIR
+        value: /app/storage/reports
+      - key: DATABASE_URL
+        fromDatabase:
+          name: autonomous-research-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

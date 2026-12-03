@@ -1,11 +1,26 @@
 """Structured application logging with automatic secret redaction."""
 
+import contextvars
 import json
 import logging
 import re
 import sys
 from datetime import UTC, datetime
 from typing import Any
+
+_REQUEST_ID_CTX: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "request_id", default=None
+)
+
+
+def set_request_id(request_id: str | None) -> contextvars.Token[str | None]:
+    """Bind request correlation ID to the active async context."""
+    return _REQUEST_ID_CTX.set(request_id)
+
+
+def reset_request_id(token: contextvars.Token[str | None]) -> None:
+    """Restore previous request correlation context."""
+    _REQUEST_ID_CTX.reset(token)
 
 _SENSITIVE_PATTERN = re.compile(
     r"(?i)(api[_-]?key|password|secret|token|authorization)=([^\s,;]+)"
@@ -47,6 +62,9 @@ class StructuredJsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": _redact_text(record.getMessage()),
         }
+        request_id = _REQUEST_ID_CTX.get()
+        if request_id:
+            payload["request_id"] = request_id
         extra = getattr(record, "extra_fields", None)
         if isinstance(extra, dict):
             for key, val in extra.items():

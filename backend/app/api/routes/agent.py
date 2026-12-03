@@ -203,6 +203,11 @@ async def start_agent_research(
     db.commit()
     db.refresh(session_obj)
 
+    logger.info(
+        "Created research session %s (depth=%s)",
+        session_obj.id,
+        session_obj.research_depth,
+    )
     runner.start(session_obj)
     return StartAgentResearchResponse(
         session_id=session_obj.id,
